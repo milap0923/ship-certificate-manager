@@ -1,1 +1,241 @@
-i
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#10243a">
+<title>Ship Certificate Manager</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f2f5f9;color:#172536;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{background:#10243a;color:white;padding:22px 16px}
+h1{font-size:22px;margin:0}
+header p{font-size:12px;color:#ccd8e4;margin:5px 0 0}
+main{max-width:750px;margin:auto;padding:13px}
+.card{background:white;border:1px solid #dfe6ed;border-radius:14px;padding:14px;margin-bottom:13px}
+h2{font-size:17px;margin:0 0 12px}
+label{display:block;font-size:12px;font-weight:650;margin:10px 0 5px;color:#536579}
+input,select,button{font:inherit}
+input,select{width:100%;padding:11px;border:1px solid #cbd5df;border-radius:9px;background:white}
+button{border:0;border-radius:9px;padding:10px 13px;background:#164e7a;color:white;font-weight:650}
+.secondary{background:#e9eff5;color:#20384f}
+.danger{background:#a82e35}
+.row{display:flex;gap:9px}
+.row>div{flex:1;min-width:0}
+.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-bottom:13px}
+.stat{background:white;border:1px solid #dfe6ed;border-radius:12px;text-align:center;padding:10px 3px}
+.stat strong{display:block;font-size:21px}
+.stat span{font-size:10px;color:#65778a}
+.item{background:white;border:1px solid #dfe6ed;border-left:5px solid #26965d;border-radius:11px;padding:12px;margin:9px 0}
+.item.yellow{border-left-color:#d79b18}
+.item.red{border-left-color:#c33b42}
+.item h3{font-size:15px;margin:0 0 6px}
+.meta{font-size:12px;color:#65778a;line-height:1.6}
+.pill{font-size:11px;font-weight:bold}
+.yellow .pill{color:#956400}
+.red .pill{color:#ad2029}
+.small{font-size:12px;padding:7px 9px}
+.note{font-size:12px;line-height:1.5;color:#65778a}
+.empty{text-align:center;color:#74869a;padding:20px}
+</style>
+</head>
+<body>
+<header>
+<h1>Ship Certificate Manager</h1>
+<p>Offline certificate register · Stored on this device</p>
+</header>
+<main>
+<div class="stats">
+<div class="stat"><strong id="valid">0</strong><span>VALID</span></div>
+<div class="stat"><strong id="soon">0</strong><span>EXPIRING SOON</span></div>
+<div class="stat"><strong id="expired">0</strong><span>EXPIRED</span></div>
+</div>
+
+<section class="card">
+<h2 id="formTitle">Add Certificate</h2>
+<input type="hidden" id="editId">
+<label>Register</label>
+<select id="group">
+<option>Personal</option>
+<option>Vessel Trading</option>
+<option>Vessel Non-Trading</option>
+</select>
+<label>Certificate name</label>
+<input id="name" placeholder="Enter certificate name">
+<div class="row">
+<div><label>Issue date</label><input id="issue" type="date"></div>
+<div><label>Expiry date</label><input id="expiry" type="date"></div>
+</div>
+<label>Upload original certificate (PDF/Image)</label>
+<input id="file" type="file" accept="application/pdf,image/*">
+<p class="note">When editing, an existing attachment is retained unless you choose a new file.</p>
+<div class="actions">
+<button onclick="saveCert()">Save Certificate</button>
+<button class="secondary" onclick="clearForm()">Clear</button>
+</div>
+</section>
+
+<section class="card">
+<h2>Certificate Register</h2>
+<label>Filter</label>
+<select id="filter" onchange="render()">
+<option>All</option>
+<option>Personal</option>
+<option>Vessel Trading</option>
+<option>Vessel Non-Trading</option>
+</select>
+<label>Search certificate</label>
+<input id="search" placeholder="Search..." oninput="render()">
+<div id="list"></div>
+</section>
+
+<section class="card">
+<h2>Backup and Export</h2>
+<div class="actions">
+<button class="secondary" onclick="backup()">Download Backup</button>
+<button class="secondary" onclick="document.getElementById('restore').click()">Restore Backup</button>
+<button class="secondary" onclick="exportCSV()">Export Excel CSV</button>
+<input id="restore" type="file" accept=".json,application/json" hidden onchange="restoreBackup(this.files[0])">
+</div>
+<p class="note">Back up regularly. Data is stored separately on each device. There is no automatic synchronisation. Your certificate documents are not uploaded to a server.</p>
+</section>
+<p class="note">Privacy: records and attachments are stored in this browser on this device using IndexedDB.</p>
+</main>
+
+<script>
+const DB="ShipCertDB",STORE="certs";
+let db;
+const el=id=>document.getElementById(id);
+
+function openDB(){
+return new Promise((resolve,reject)=>{
+let r=indexedDB.open(DB,1);
+r.onupgradeneeded=()=>r.result.createObjectStore(STORE,{keyPath:"id"});
+r.onsuccess=()=>{db=r.result;resolve()};
+r.onerror=()=>reject(r.error);
+});
+}
+function records(){
+return new Promise((resolve,reject)=>{
+let r=db.transaction(STORE).objectStore(STORE).getAll();
+r.onsuccess=()=>resolve(r.result);
+r.onerror=()=>reject(r.error);
+});
+}
+function put(c){
+return new Promise((resolve,reject)=>{
+let r=db.transaction(STORE,"readwrite").objectStore(STORE).put(c);
+r.onsuccess=resolve;r.onerror=()=>reject(r.error);
+});
+}
+function remove(id){
+return new Promise(resolve=>{
+let r=db.transaction(STORE,"readwrite").objectStore(STORE).delete(id);
+r.onsuccess=resolve;
+});
+}
+function status(c){
+if(!c.expiry)return "valid";
+let d=new Date(c.expiry+"T23:59:59");
+if(d<new Date())return "red";
+let limit=new Date();limit.setMonth(limit.getMonth()+3);
+return d<=limit?"yellow":"valid";
+}
+function esc(s){
+return String(s||"").replace(/[&<>"']/g,x=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[x]));
+}
+function dateText(s){
+return s?new Date(s+"T00:00:00").toLocaleDateString():"—";
+}
+async function render(){
+let data=await records(),counts={valid:0,yellow:0,red:0};
+data.forEach(c=>counts[status(c)]++);
+el("valid").textContent=counts.valid;
+el("soon").textContent=counts.yellow;
+el("expired").textContent=counts.red;
+let f=el("filter").value,q=el("search").value.toLowerCase();
+let shown=data.filter(c=>(f==="All"||c.group===f)&&c.name.toLowerCase().includes(q));
+shown.sort((a,b)=>(a.expiry||"9999").localeCompare(b.expiry||"9999"));
+el("list").innerHTML=shown.length?shown.map(c=>{
+let s=status(c),label=s==="red"?"EXPIRED":s==="yellow"?"EXPIRING WITHIN 3 MONTHS":"VALID";
+return `<article class="item ${s}">
+<h3>${esc(c.name)}</h3>
+<div class="meta">${esc(c.group)}<br>Issue: ${dateText(c.issue)} · Expiry: ${dateText(c.expiry)}</div>
+<div class="pill">${label}</div>
+<div class="meta">${c.fileName?esc(c.fileName):"No attachment"}</div>
+<div class="actions">
+${c.fileData?`<button class="small" onclick="viewFile('${c.id}')">View</button><button class="small secondary" onclick="downloadFile('${c.id}')">Download</button>`:""}
+<button class="small secondary" onclick="editCert('${c.id}')">Edit</button>
+<button class="small danger" onclick="deleteCert('${c.id}')">Delete</button>
+</div></article>`;
+}).join(""):'<div class="empty">No certificates added yet.</div>';
+}
+function readFile(file){
+return new Promise((resolve,reject)=>{
+let r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file);
+});
+}
+async function saveCert(){
+let name=el("name").value.trim();
+if(!name){alert("Enter certificate name");return}
+let id=el("editId").value||crypto.randomUUID();
+let old=(await records()).find(x=>x.id===id)||{};
+let file=el("file").files[0],fileData=old.fileData||null,fileName=old.fileName||"";
+if(file){fileData=await readFile(file);fileName=file.name}
+await put({id,name,group:el("group").value,issue:el("issue").value,expiry:el("expiry").value,fileData,fileName});
+clearForm();render();
+}
+function clearForm(){
+el("editId").value="";el("name").value="";el("issue").value="";el("expiry").value="";el("file").value="";
+el("formTitle").textContent="Add Certificate";
+}
+async function editCert(id){
+let c=(await records()).find(x=>x.id===id);if(!c)return;
+el("editId").value=c.id;el("name").value=c.name;el("group").value=c.group;
+el("issue").value=c.issue||"";el("expiry").value=c.expiry||"";
+el("formTitle").textContent="Edit Certificate";
+window.scrollTo({top:0,behavior:"smooth"});
+}
+async function deleteCert(id){
+if(confirm("Delete this certificate and its attached file?")){await remove(id);render()}
+}
+async function viewFile(id){
+let c=(await records()).find(x=>x.id===id);if(!c||!c.fileData)return;
+let w=window.open();if(!w){alert("Allow pop-ups or use Download instead");return}
+w.document.write('<iframe src="'+c.fileData+'" style="width:100%;height:100vh;border:0"></iframe>');
+}
+async function downloadFile(id){
+let c=(await records()).find(x=>x.id===id);if(!c||!c.fileData)return;
+let a=document.createElement("a");a.href=c.fileData;a.download=c.fileName||"certificate";a.click();
+}
+function downloadBlob(blob,name){
+let u=URL.createObjectURL(blob),a=document.createElement("a");
+a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),3000);
+}
+async function backup(){
+let data=await records();
+downloadBlob(new Blob([JSON.stringify({app:"Ship Certificate Manager",version:1,certificates:data})],{type:"application/json"}),"ship-certificate-backup.json");
+}
+async function restoreBackup(file){
+if(!file)return;
+try{
+let obj=JSON.parse(await file.text());
+if(!Array.isArray(obj.certificates))throw Error("Invalid backup");
+if(!confirm("Restore "+obj.certificates.length+" certificates?"))return;
+for(let c of obj.certificates)if(c.id&&c.name)await put(c);
+await render();alert("Backup restored");
+}catch(e){alert("Unable to restore backup: "+e.message)}
+el("restore").value="";
+}
+async function exportCSV(){
+let data=await records();
+let rows=[["Register","Certificate","Issue Date","Expiry Date","Status","File"]];
+data.forEach(c=>rows.push([c.group,c.name,c.issue,c.expiry,status(c),c.fileName]));
+let csv=rows.map(row=>row.map(v=>'"'+String(v||"").replace(/"/g,'""')+'"').join(",")).join("\r\n");
+downloadBlob(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}),"certificate-register.csv");
+}
+openDB().then(render).catch(()=>alert("Unable to open local storage in this browser."));
+</script>
+</body>
+</html>
